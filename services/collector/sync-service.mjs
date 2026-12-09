@@ -1,6 +1,6 @@
 import { loadDotEnv } from './env.mjs';
 import { fetchServiceNotices } from './g2b-client.mjs';
-import { scoreTender } from '../../packages/core/scoring.mjs';
+import { scoreTender } from '../../core/scoring.mjs';
 import { ensureDefaultCompany, listTendersForRescoring, openDatabase, upsertRecommendation, upsertTender } from '../storage/db.mjs';
 
 function formatG2bDate(date) {

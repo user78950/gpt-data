@@ -2,28 +2,22 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { scoreTender } from '../../packages/core/scoring.mjs';
-import { ensureDefaultCompany, listRecommendations, openDatabase } from '../../services/storage/db.mjs';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const company = { name: '모노랩 주식회사', keywords: ['정보시스템', '유지관리', '플랫폼'], excludeKeywords: ['건축'], regions: ['서울특별시'], isSme: true, licenses: ['소프트웨어사업자'], minBudget: 50_000_000, maxBudget: 1_000_000_000, references: [{ name: '교육 플랫폼 운영', field: 'IT', amount: 400_000_000 }] };
-const tenders = [
-  { id: 'R-001', title: '2027년 교육행정 통합정보시스템 유지관리 용역', agency: '서울특별시교육청', deadline: '12/11 10:00', description: '통합 정보시스템 운영 및 유지관리', region: '서울특별시', smeOnly: true, requiredLicenses: ['소프트웨어사업자'], field: 'IT', minimumReferenceAmount: 300_000_000, budget: 840_000_000, requiresBriefing: true },
-  { id: 'R-002', title: '온실가스 배출량 산정 플랫폼 기능개선 및 운영', agency: '한국환경공단', deadline: '12/15 14:00', description: '공공 플랫폼 기능개선 및 운영', region: '전국', smeOnly: true, requiredLicenses: ['소프트웨어사업자'], field: 'IT', minimumReferenceAmount: 200_000_000, budget: 310_000_000, requiresBriefing: false },
-  { id: 'R-003', title: '디지털 아카이브 메타데이터 정비 및 이관 사업', agency: '국립중앙도서관', deadline: '12/18 15:00', description: '메타데이터 정비 및 시스템 이관', region: '전국', smeOnly: false, requiredLicenses: [], field: 'IT', minimumReferenceAmount: 500_000_000, budget: 260_000_000, requiresBriefing: false }
-].map((tender) => ({ ...tender, recommendation: scoreTender(company, tender) })).sort((a, b) => b.recommendation.score - a.recommendation.score);
-
-const db = openDatabase();
-const storedCompany = ensureDefaultCompany(db);
-
+import { scoreTender } from '../core/scoring.mjs';
+import { ensureDefaultCompany, listRecommendations, listTendersForRescoring, openDatabase, updateCompanyProfile, upsertRecommendation } from '../services/storage/db.mjs';
+import { profileFromInput, topicCatalog } from '../services/profile/topics.mjs';
+const here = path.dirname(fileURLToPath(import.meta.url)); const db = openDatabase();
+const demo = [{ id: 'demo-event', title: '지역 봄꽃축제 운영 대행 용역', agency: '샘플 문화관광과', deadlineAt: '12/11 10:00', description: '지역 축제 기획 및 현장 운영', region: '전국', smeOnly: true, requiredLicenses: [], field: '행사', minimumReferenceAmount: 100_000_000, budget: 180_000_000, requiresBriefing: true }];
+const preliminary = (tender) => ({ ...tender, description: tender.title, field: null, requiredLicenses: [], minimumReferenceAmount: 0, smeOnly: false, requiresBriefing: false, detailEnriched: false });
+function rescore(company) { for (const row of listTendersForRescoring(db)) upsertRecommendation(db, company.id, row.id, scoreTender(company, preliminary(row.tender))); }
+// 기존에 저장된 공고도 현재 회사 프로필·주제 기준으로 즉시 다시 계산합니다.
+rescore(ensureDefaultCompany(db));
+function json(response, status, value) { response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' }); response.end(JSON.stringify(value)); }
+async function body(request) { const chunks = []; for await (const chunk of request) chunks.push(chunk); return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); }
 const server = http.createServer(async (request, response) => {
-  if (request.url === '/api/recommendations') {
-    const storedTenders = listRecommendations(db);
-    response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
-    return response.end(JSON.stringify({ company: storedCompany, tenders: storedTenders.length ? storedTenders : tenders, source: storedTenders.length ? 'g2b' : 'demo' }));
-  }
+  if (request.url === '/api/profile' && request.method === 'GET') return json(response, 200, { company: ensureDefaultCompany(db), topics: topicCatalog });
+  if (request.url === '/api/profile' && request.method === 'PUT') { try { const profile = profileFromInput(await body(request), ensureDefaultCompany(db)); updateCompanyProfile(db, profile); rescore(profile); return json(response, 200, { company: profile, recommendedCount: listRecommendations(db, profile.id).length }); } catch { return json(response, 400, { error: '프로필을 저장하지 못했습니다.' }); } }
+  if (request.url === '/api/recommendations') { const company = ensureDefaultCompany(db); const rows = listRecommendations(db); return json(response, 200, { company, tenders: rows.length ? rows : demo.map((tender) => ({ ...tender, recommendation: scoreTender(company, tender) })), source: rows.length ? 'g2b' : 'demo' }); }
   const file = request.url === '/' ? 'index.html' : request.url.replace(/^\//, '');
-  try { const body = await fs.readFile(path.join(here, 'public', file)); response.writeHead(200, { 'content-type': file.endsWith('.css') ? 'text/css' : 'text/html; charset=utf-8' }); response.end(body); }
-  catch { response.writeHead(404); response.end('Not found'); }
+  try { const content = await fs.readFile(path.join(here, 'public', file)); response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); response.end(content); } catch { response.writeHead(404); response.end('Not found'); }
 });
 server.listen(3000, '127.0.0.1', () => console.log('공고레이더 MVP: http://127.0.0.1:3000'));

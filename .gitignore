@@ -1,6 +1,12 @@
 node_modules/
 .env
+.env.*
+!.env.example
+radar.db
+radar.db-*
 data/*.json
 data/*.db
 data/*.db-*
 !data/.gitkeep
+*.log
+coverage/

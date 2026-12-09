@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node apps/web/server.mjs",
-    "test": "node --test packages/core/*.test.mjs",
+    "dev": "node web/server.mjs",
+    "test": "node --test core/*.test.mjs",
     "demo:score": "node services/collector/demo-score.mjs",
     "pull:service": "node services/collector/pull-service.mjs",
     "sync:service": "node services/collector/sync-service.mjs"
