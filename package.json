@@ -1,0 +1,13 @@
+{
+  "name": "gonggo-radar-mvp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node apps/web/server.mjs",
+    "test": "node --test packages/core/*.test.mjs",
+    "demo:score": "node services/collector/demo-score.mjs",
+    "pull:service": "node services/collector/pull-service.mjs",
+    "sync:service": "node services/collector/sync-service.mjs"
+  }
+}
