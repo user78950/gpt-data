@@ -4,11 +4,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scoreTender } from '../core/scoring.mjs';
 import { ensureDefaultCompany, listRecommendations, listTendersForRescoring, openDatabase, updateCompanyProfile, upsertRecommendation } from '../services/storage/db.mjs';
+import { tenderConditionSummary } from '../services/storage/conditions.mjs';
 import { profileFromInput, topicCatalog } from '../services/profile/topics.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)); const db = openDatabase();
 const demo = [{ id: 'demo-event', title: '지역 봄꽃축제 운영 대행 용역', agency: '샘플 문화관광과', deadlineAt: '12/11 10:00', description: '지역 축제 기획 및 현장 운영', region: '전국', smeOnly: true, requiredLicenses: [], field: '행사', minimumReferenceAmount: 100_000_000, budget: 180_000_000, requiresBriefing: true }];
-const preliminary = (tender) => ({ ...tender, description: tender.title, field: null, requiredLicenses: [], minimumReferenceAmount: 0, smeOnly: false, requiresBriefing: false, detailEnriched: false });
-function rescore(company) { for (const row of listTendersForRescoring(db)) upsertRecommendation(db, company.id, row.id, scoreTender(company, preliminary(row.tender))); }
+const scoreable = (tender) => ({ ...tender, description: tender.description ?? tender.title, field: tender.field ?? null, requiredLicenses: tender.requiredLicenses ?? [], minimumReferenceAmount: tender.minimumReferenceAmount ?? 0, smeOnly: tender.smeOnly ?? false, requiresBriefing: tender.requiresBriefing ?? false, detailEnriched: tender.detailEnriched === true });
+function rescore(company) { for (const row of listTendersForRescoring(db)) upsertRecommendation(db, company.id, row.id, scoreTender(company, scoreable(row.tender))); }
 // 기존에 저장된 공고도 현재 회사 프로필·주제 기준으로 즉시 다시 계산합니다.
 rescore(ensureDefaultCompany(db));
 function json(response, status, value) { response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' }); response.end(JSON.stringify(value)); }
@@ -16,7 +17,7 @@ async function body(request) { const chunks = []; for await (const chunk of requ
 const server = http.createServer(async (request, response) => {
   if (request.url === '/api/profile' && request.method === 'GET') return json(response, 200, { company: ensureDefaultCompany(db), topics: topicCatalog });
   if (request.url === '/api/profile' && request.method === 'PUT') { try { const profile = profileFromInput(await body(request), ensureDefaultCompany(db)); updateCompanyProfile(db, profile); rescore(profile); return json(response, 200, { company: profile, recommendedCount: listRecommendations(db, profile.id).length }); } catch { return json(response, 400, { error: '프로필을 저장하지 못했습니다.' }); } }
-  if (request.url === '/api/recommendations') { const company = ensureDefaultCompany(db); const rows = listRecommendations(db); return json(response, 200, { company, tenders: rows.length ? rows : demo.map((tender) => ({ ...tender, recommendation: scoreTender(company, tender) })), source: rows.length ? 'g2b' : 'demo' }); }
+  if (request.url === '/api/recommendations') { const company = ensureDefaultCompany(db); const rows = listRecommendations(db); const tenders = rows.length ? rows.map((tender) => ({ ...tender, ...tenderConditionSummary(db, tender.id) })) : demo.map((tender) => ({ ...tender, recommendation: scoreTender(company, tender), detailEnriched: false, requiredLicenses: [], eligibleRegions: [], attachments: [] })); return json(response, 200, { company, tenders, source: rows.length ? 'g2b' : 'demo' }); }
   const file = request.url === '/' ? 'index.html' : request.url.replace(/^\//, '');
   try { const content = await fs.readFile(path.join(here, 'public', file)); response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); response.end(content); } catch { response.writeHead(404); response.end('Not found'); }
 });
