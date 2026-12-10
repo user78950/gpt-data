@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "node web/server.mjs",
-    "test": "node --test core/*.test.mjs",
+    "test": "node --test core/*.test.mjs services/digest/*.test.mjs",
     "demo:score": "node services/collector/demo-score.mjs",
     "pull:service": "node services/collector/pull-service.mjs",
-    "sync:service": "node services/collector/sync-service.mjs"
+    "sync:service": "node services/collector/sync-service.mjs",
+    "digest:preview": "node services/digest/preview-digest.mjs"
   }
 }
